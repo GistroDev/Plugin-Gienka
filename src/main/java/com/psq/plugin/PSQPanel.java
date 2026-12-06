@@ -29,14 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
-import java.io.InputStream;
 import javax.inject.Inject;
-import javax.sound.sampled.AudioInputStream;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Clip;
-import javax.sound.sampled.LineEvent;
-import javax.sound.sampled.LineUnavailableException;
-import javax.sound.sampled.UnsupportedAudioFileException;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -54,6 +47,7 @@ import javax.swing.border.EmptyBorder;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.gameval.SpriteID;
+import net.runelite.client.audio.AudioPlayer;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
@@ -100,6 +94,9 @@ public class PSQPanel extends PluginPanel
 	private final Gson gson;
 	private final Client client;
 	private final SpriteManager spriteManager;
+
+	@Inject
+	private AudioPlayer audioPlayer;
 
 	private final IconTextField searchBar = new IconTextField();
 	private final JLabel deathsValueLabel = new JLabel("0", SwingConstants.RIGHT);
@@ -547,32 +544,13 @@ public class PSQPanel extends PluginPanel
 
 	private void playJingle()
 	{
-		Thread thread = new Thread(() ->
+		try
 		{
-			try (InputStream input = PSQPanel.class.getResourceAsStream("/logo-jingle.wav"))
-			{
-				if (input == null)
-				{
-					return;
-				}
-				AudioInputStream audio = AudioSystem.getAudioInputStream(input);
-				Clip clip = AudioSystem.getClip();
-				clip.addLineListener(e ->
-				{
-					if (e.getType() == LineEvent.Type.STOP)
-					{
-						clip.close();
-					}
-				});
-				clip.open(audio);
-				clip.start();
-			}
-			catch (LineUnavailableException | UnsupportedAudioFileException | java.io.IOException ignored)
-			{
-			}
-		}, "psq-jingle");
-		thread.setDaemon(true);
-		thread.start();
+			audioPlayer.play(PSQPanel.class, "/logo-jingle.wav", 0);
+		}
+		catch (Exception ignored)
+		{
+		}
 	}
 
 	private static JTextField innerTextField(IconTextField field)
