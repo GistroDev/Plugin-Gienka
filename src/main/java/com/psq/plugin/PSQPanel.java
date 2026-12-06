@@ -116,6 +116,8 @@ public class PSQPanel extends PluginPanel
 	private final JLabel pingLabel = new JLabel("", SwingConstants.CENTER);
 	private final Map<HiscoreSkill, JLabel> raidCountLabels = new LinkedHashMap<>();
 	private final Map<HiscoreSkill, Skill> raidSkills = new HashMap<>();
+	private final Map<String, Map<HiscoreSkill, Skill>> raidKcCache = new HashMap<>();
+	private String hoveredNick;
 	private String kcPlayer;
 	private long kcLastFetch;
 	private static final java.time.format.DateTimeFormatter CLOCK_FORMAT =
@@ -628,11 +630,7 @@ public class PSQPanel extends PluginPanel
 		}
 		name = name.replace(' ', ' ').trim();
 
-		for (Map.Entry<HiscoreSkill, JLabel> entry : raidCountLabels.entrySet())
-		{
-			Skill skill = raidSkills.get(entry.getKey());
-			entry.getValue().setText(skill == null ? "--" : formatCount(skill.getLevel()));
-		}
+		renderRaidKC();
 
 		if (!name.equalsIgnoreCase(kcPlayer)
 			|| System.currentTimeMillis() - kcLastFetch > 5 * 60 * 1000)
@@ -662,6 +660,48 @@ public class PSQPanel extends PluginPanel
 					}
 				}
 				updateRaidKC();
+			}));
+	}
+
+	private void renderRaidKC()
+	{
+		Map<HiscoreSkill, Skill> skills = raidSkills;
+		if (hoveredNick != null)
+		{
+			Map<HiscoreSkill, Skill> cached = raidKcCache.get(hoveredNick.toLowerCase());
+			if (cached != null)
+			{
+				skills = cached;
+			}
+		}
+		for (Map.Entry<HiscoreSkill, JLabel> entry : raidCountLabels.entrySet())
+		{
+			Skill skill = skills.get(entry.getKey());
+			entry.getValue().setText(skill == null ? "--" : formatCount(skill.getLevel()));
+		}
+	}
+
+	private void fetchRaidKCFor(String name)
+	{
+		hiscoreClient.lookupAsync(name, HiscoreEndpoint.NORMAL).whenCompleteAsync((result, ex) ->
+			SwingUtilities.invokeLater(() ->
+			{
+				if (result == null || ex != null || hoveredNick == null
+					|| !name.equalsIgnoreCase(hoveredNick))
+				{
+					return;
+				}
+				Map<HiscoreSkill, Skill> skills = new HashMap<>();
+				for (HiscoreSkill skill : RAID_SKILLS)
+				{
+					Skill s = result.getSkill(skill);
+					if (s != null && s.getLevel() > 0)
+					{
+						skills.put(skill, s);
+					}
+				}
+				raidKcCache.put(name.toLowerCase(), skills);
+				renderRaidKC();
 			}));
 	}
 
@@ -1220,6 +1260,33 @@ public class PSQPanel extends PluginPanel
 				showRankingMenu(e, nick);
 			}
 		};
+		MouseAdapter hoverListener = new MouseAdapter()
+		{
+			@Override
+			public void mouseEntered(MouseEvent e)
+			{
+				hoveredNick = nick;
+				if (raidKcCache.containsKey(nick.toLowerCase()))
+				{
+					renderRaidKC();
+				}
+				else
+				{
+					fetchRaidKCFor(nick);
+				}
+			}
+
+			@Override
+			public void mouseExited(MouseEvent e)
+			{
+				if (nick.equalsIgnoreCase(hoveredNick))
+				{
+					hoveredNick = null;
+					renderRaidKC();
+				}
+			}
+		};
+		row.addMouseListener(hoverListener);
 		row.addMouseListener(menuListener);
 		nameLabel.addMouseListener(menuListener);
 		levelLabel.addMouseListener(menuListener);
