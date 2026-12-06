@@ -273,7 +273,17 @@ public class PSQPanel extends PluginPanel
 		maidenCheckBox.setAlignmentX(JPanel.LEFT_ALIGNMENT);
 		tobBody.add(maidenCheckBox);
 
-		JLabel tobHint = new JLabel("Theatre of Blood - Maiden of Sugadinti");
+		JCheckBox pathCheckBox = new JCheckBox("Mark tiles players walk on (Verzik P3)");
+		pathCheckBox.setSelected("true".equals(
+			configManager.getConfiguration(CONFIG_GROUP, "verzikPathMarkers")));
+		pathCheckBox.addActionListener(e ->
+			configManager.setConfiguration(CONFIG_GROUP, "verzikPathMarkers",
+				String.valueOf(pathCheckBox.isSelected())));
+		styleCheckBox(pathCheckBox);
+		pathCheckBox.setAlignmentX(JPanel.LEFT_ALIGNMENT);
+		tobBody.add(pathCheckBox);
+
+		JLabel tobHint = new JLabel("Theatre of Blood - Maiden & Verzik");
 		tobHint.setFont(FontManager.getRunescapeSmallFont());
 		tobHint.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		tobHint.setAlignmentX(JPanel.LEFT_ALIGNMENT);

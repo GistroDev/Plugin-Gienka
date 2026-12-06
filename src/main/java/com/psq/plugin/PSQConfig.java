@@ -36,4 +36,14 @@ public interface PSQConfig extends Config
 	{
 		return false;
 	}
+
+	@ConfigItem(
+		keyName = "verzikPathMarkers",
+		name = "Verzik Path Markers",
+		description = "Highlight floor tiles that players have walked on during Verzik phase 3 (ToB)"
+	)
+	default boolean verzikPathMarkers()
+	{
+		return false;
+	}
 }

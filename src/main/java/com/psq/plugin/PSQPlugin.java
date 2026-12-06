@@ -7,8 +7,13 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.NPC;
+import net.runelite.api.Player;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.gameval.NpcID;
 import net.runelite.client.game.WorldService;
 import net.runelite.client.plugins.worldhopper.ping.Ping;
 import java.awt.Color;
@@ -16,6 +21,9 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +57,9 @@ public class PSQPlugin extends Plugin
 	private PSQFlashOverlay flashOverlay;
 
 	@Inject
+	private PSQPathOverlay pathOverlay;
+
+	@Inject
 	private OverlayManager overlayManager;
 
 	@Inject
@@ -72,6 +83,10 @@ public class PSQPlugin extends Plugin
 			return t;
 		});
 	private volatile int ping = -1;
+	private volatile long lastDeathMessageNanos;
+	private static final long DEATH_MESSAGE_DURATION_NANOS = TimeUnit.SECONDS.toNanos(5);
+	private static final int MAX_WALKED_TILES = 4000;
+	private final Set<Long> walkedTiles = new LinkedHashSet<>();
 
 	@Getter
 	private int deaths;
@@ -99,6 +114,7 @@ public class PSQPlugin extends Plugin
 	{
 		overlayManager.add(overlay);
 		overlayManager.add(flashOverlay);
+		overlayManager.add(pathOverlay);
 		loadDeathCount();
 		pingExecutor.scheduleAtFixedRate(this::updatePing, 0, 5, TimeUnit.SECONDS);
 		navigationButton = NavigationButton.builder()
@@ -138,12 +154,18 @@ public class PSQPlugin extends Plugin
 		clientToolbar.removeNavigation(navigationButton);
 		overlayManager.remove(overlay);
 		overlayManager.remove(flashOverlay);
+		overlayManager.remove(pathOverlay);
 		log.debug("Plugin Gienka stopped!");
 	}
 
 	public int getPing()
 	{
 		return ping;
+	}
+
+	public boolean isDeathMessageVisible()
+	{
+		return System.nanoTime() - lastDeathMessageNanos < DEATH_MESSAGE_DURATION_NANOS;
 	}
 
 	private void updatePing()
@@ -186,8 +208,61 @@ public class PSQPlugin extends Plugin
 		{
 			deaths++;
 			saveDeathCount();
+			lastDeathMessageNanos = System.nanoTime();
 			log.debug("Death count: {}", deaths);
 		}
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick tick)
+	{
+		if (!config.verzikPathMarkers() || client.getGameState() != GameState.LOGGED_IN
+			|| !isVerzikP3Active())
+		{
+			walkedTiles.clear();
+			return;
+		}
+
+		for (Player player : client.getTopLevelWorldView().players())
+		{
+			LocalPoint location = player.getLocalLocation();
+			if (location == null)
+			{
+				continue;
+			}
+			long key = ((long) player.getWorldView().getPlane() << 32)
+				| ((long) location.getSceneX() << 16)
+				| location.getSceneY();
+			if (walkedTiles.size() >= MAX_WALKED_TILES)
+			{
+				Iterator<Long> oldest = walkedTiles.iterator();
+				oldest.next();
+				oldest.remove();
+			}
+			walkedTiles.add(key);
+		}
+	}
+
+	private boolean isVerzikP3Active()
+	{
+		for (NPC npc : client.getTopLevelWorldView().npcs())
+		{
+			switch (npc.getId())
+			{
+				case NpcID.VERZIK_PHASE3:
+				case NpcID.VERZIK_PHASE3_STORY:
+				case NpcID.VERZIK_PHASE3_HARD:
+					return true;
+				default:
+					break;
+			}
+		}
+		return false;
+	}
+
+	public Set<Long> getWalkedTiles()
+	{
+		return walkedTiles;
 	}
 
 	@Provides
