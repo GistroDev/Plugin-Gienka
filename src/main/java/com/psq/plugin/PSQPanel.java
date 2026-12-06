@@ -1233,8 +1233,9 @@ public class PSQPanel extends PluginPanel
 	private JPanel createRankingRow(String nick, int rank, String text)
 	{
 		JPanel row = new JPanel(new BorderLayout());
-		row.setOpaque(false);
-		row.setBorder(new EmptyBorder(3, 4, 3, 4));
+		row.setOpaque(true);
+		row.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		row.setBorder(new EmptyBorder(8, 4, 8, 4));
 
 		String[] parts = text.split(" — ", 2);
 		String levelStr = parts.length > 1 ? parts[1] : "";
@@ -1265,6 +1266,7 @@ public class PSQPanel extends PluginPanel
 			@Override
 			public void mouseEntered(MouseEvent e)
 			{
+				row.setBackground(ColorScheme.DARK_GRAY_HOVER_COLOR);
 				hoveredNick = nick;
 				if (raidKcCache.containsKey(nick.toLowerCase()))
 				{
@@ -1279,6 +1281,7 @@ public class PSQPanel extends PluginPanel
 			@Override
 			public void mouseExited(MouseEvent e)
 			{
+				row.setBackground(ColorScheme.DARK_GRAY_COLOR);
 				if (nick.equalsIgnoreCase(hoveredNick))
 				{
 					hoveredNick = null;
