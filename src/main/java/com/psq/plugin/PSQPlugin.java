@@ -46,6 +46,9 @@ public class PSQPlugin extends Plugin
 	private PSQOverlay overlay;
 
 	@Inject
+	private PSQFlashOverlay flashOverlay;
+
+	@Inject
 	private OverlayManager overlayManager;
 
 	@Inject
@@ -95,6 +98,7 @@ public class PSQPlugin extends Plugin
 	protected void startUp() throws Exception
 	{
 		overlayManager.add(overlay);
+		overlayManager.add(flashOverlay);
 		loadDeathCount();
 		pingExecutor.scheduleAtFixedRate(this::updatePing, 0, 5, TimeUnit.SECONDS);
 		navigationButton = NavigationButton.builder()
@@ -133,6 +137,7 @@ public class PSQPlugin extends Plugin
 		pingExecutor.shutdownNow();
 		clientToolbar.removeNavigation(navigationButton);
 		overlayManager.remove(overlay);
+		overlayManager.remove(flashOverlay);
 		log.debug("Plugin Gienka stopped!");
 	}
 

@@ -26,4 +26,14 @@ public interface PSQConfig extends Config
 	{
 		return true;
 	}
+
+	@ConfigItem(
+		keyName = "maidenBloodFlash",
+		name = "Maiden Blood Warning",
+		description = "Flash the screen red when Maiden of Sugadinti (ToB) performs her blood attack"
+	)
+	default boolean maidenBloodFlash()
+	{
+		return false;
+	}
 }

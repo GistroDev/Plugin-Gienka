@@ -29,7 +29,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.io.InputStream;
 import javax.inject.Inject;
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.Clip;
+import javax.sound.sampled.LineEvent;
+import javax.sound.sampled.LineUnavailableException;
+import javax.sound.sampled.UnsupportedAudioFileException;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -152,6 +159,15 @@ public class PSQPanel extends PluginPanel
 			java.awt.image.BufferedImage logo = net.runelite.client.util.ImageUtil.resizeImage(raw, logoSize, logoSize);
 			JLabel logoLabel = new JLabel(new javax.swing.ImageIcon(logo));
 			logoLabel.setAlignmentX(JPanel.CENTER_ALIGNMENT);
+			logoLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			logoLabel.addMouseListener(new MouseAdapter()
+			{
+				@Override
+				public void mouseClicked(MouseEvent e)
+				{
+					playJingle();
+				}
+			});
 			add(logoLabel, c);
 		}
 		catch (java.io.IOException e)
@@ -235,6 +251,36 @@ public class PSQPanel extends PluginPanel
 		raidCard.add(raidList, BorderLayout.CENTER);
 
 		add(raidCard, c);
+		c.gridy++;
+
+		// ToB Helper card
+		JPanel tobCard = cardPanel();
+		tobCard.setLayout(new BorderLayout());
+		tobCard.add(headerLabel("ToB Helper"), BorderLayout.NORTH);
+
+		JPanel tobBody = new JPanel();
+		tobBody.setLayout(new BoxLayout(tobBody, BoxLayout.Y_AXIS));
+		tobBody.setOpaque(false);
+		tobBody.setBorder(new EmptyBorder(4, 0, 0, 0));
+
+		JCheckBox maidenCheckBox = new JCheckBox("Flash screen on Maiden blood attack");
+		maidenCheckBox.setSelected("true".equals(
+			configManager.getConfiguration(CONFIG_GROUP, "maidenBloodFlash")));
+		maidenCheckBox.addActionListener(e ->
+			configManager.setConfiguration(CONFIG_GROUP, "maidenBloodFlash",
+				String.valueOf(maidenCheckBox.isSelected())));
+		styleCheckBox(maidenCheckBox);
+		maidenCheckBox.setAlignmentX(JPanel.LEFT_ALIGNMENT);
+		tobBody.add(maidenCheckBox);
+
+		JLabel tobHint = new JLabel("Theatre of Blood - Maiden of Sugadinti");
+		tobHint.setFont(FontManager.getRunescapeSmallFont());
+		tobHint.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		tobHint.setAlignmentX(JPanel.LEFT_ALIGNMENT);
+		tobBody.add(tobHint);
+
+		tobCard.add(tobBody, BorderLayout.CENTER);
+		add(tobCard, c);
 		c.gridy++;
 
 		// Level ranking card
@@ -487,6 +533,36 @@ public class PSQPanel extends PluginPanel
 		checkBox.setFont(FontManager.getRunescapeSmallFont());
 		checkBox.setForeground(ACCENT_YELLOW);
 		checkBox.setOpaque(false);
+	}
+
+	private void playJingle()
+	{
+		Thread thread = new Thread(() ->
+		{
+			try (InputStream input = PSQPanel.class.getResourceAsStream("/logo-jingle.wav"))
+			{
+				if (input == null)
+				{
+					return;
+				}
+				AudioInputStream audio = AudioSystem.getAudioInputStream(input);
+				Clip clip = AudioSystem.getClip();
+				clip.addLineListener(e ->
+				{
+					if (e.getType() == LineEvent.Type.STOP)
+					{
+						clip.close();
+					}
+				});
+				clip.open(audio);
+				clip.start();
+			}
+			catch (LineUnavailableException | UnsupportedAudioFileException | java.io.IOException ignored)
+			{
+			}
+		}, "psq-jingle");
+		thread.setDaemon(true);
+		thread.start();
 	}
 
 	private static JTextField innerTextField(IconTextField field)
