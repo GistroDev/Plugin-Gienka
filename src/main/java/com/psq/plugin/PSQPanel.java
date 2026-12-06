@@ -28,13 +28,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
@@ -100,7 +100,7 @@ public class PSQPanel extends PluginPanel
 
 	private final IconTextField searchBar = new IconTextField();
 	private final JLabel deathsValueLabel = new JLabel("0", SwingConstants.RIGHT);
-	private final JCheckBox counterCheckBox = new JCheckBox("Show on screen");
+	private JButton counterToggle;
 	private final JPanel rankingPanel = new JPanel();
 	private final Map<String, Integer> levels = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 	private String calcExpression = "";
@@ -213,13 +213,10 @@ public class PSQPanel extends PluginPanel
 
 		JPanel deathsBottom = new JPanel(new BorderLayout());
 		deathsBottom.setOpaque(false);
-		counterCheckBox.setSelected(!"false".equals(
-			configManager.getConfiguration(CONFIG_GROUP, "showDeathCounter")));
-		counterCheckBox.addActionListener(e ->
-			configManager.setConfiguration(CONFIG_GROUP, "showDeathCounter",
-				String.valueOf(counterCheckBox.isSelected())));
-		styleCheckBox(counterCheckBox);
-		deathsBottom.add(counterCheckBox, BorderLayout.WEST);
+		counterToggle = makeToggle("Show on screen",
+			!"false".equals(configManager.getConfiguration(CONFIG_GROUP, "showDeathCounter")),
+			v -> configManager.setConfiguration(CONFIG_GROUP, "showDeathCounter", String.valueOf(v)));
+		deathsBottom.add(counterToggle, BorderLayout.WEST);
 		JButton resetButton = smallButton("Reset");
 		resetButton.addActionListener(e ->
 		{
@@ -260,25 +257,17 @@ public class PSQPanel extends PluginPanel
 		tobBody.setOpaque(false);
 		tobBody.setBorder(new EmptyBorder(4, 0, 0, 0));
 
-		JCheckBox maidenCheckBox = new JCheckBox("Flash screen on Maiden blood attack");
-		maidenCheckBox.setSelected("true".equals(
-			configManager.getConfiguration(CONFIG_GROUP, "maidenBloodFlash")));
-		maidenCheckBox.addActionListener(e ->
-			configManager.setConfiguration(CONFIG_GROUP, "maidenBloodFlash",
-				String.valueOf(maidenCheckBox.isSelected())));
-		styleCheckBox(maidenCheckBox);
-		maidenCheckBox.setAlignmentX(JPanel.LEFT_ALIGNMENT);
-		tobBody.add(maidenCheckBox);
+		JButton maidenToggle = makeToggle("Flash screen on Maiden blood attack",
+			"true".equals(configManager.getConfiguration(CONFIG_GROUP, "maidenBloodFlash")),
+			v -> configManager.setConfiguration(CONFIG_GROUP, "maidenBloodFlash", String.valueOf(v)));
+		maidenToggle.setAlignmentX(JPanel.LEFT_ALIGNMENT);
+		tobBody.add(maidenToggle);
 
-		JCheckBox pathCheckBox = new JCheckBox("Mark tiles players walk on (Verzik P3)");
-		pathCheckBox.setSelected("true".equals(
-			configManager.getConfiguration(CONFIG_GROUP, "verzikPathMarkers")));
-		pathCheckBox.addActionListener(e ->
-			configManager.setConfiguration(CONFIG_GROUP, "verzikPathMarkers",
-				String.valueOf(pathCheckBox.isSelected())));
-		styleCheckBox(pathCheckBox);
-		pathCheckBox.setAlignmentX(JPanel.LEFT_ALIGNMENT);
-		tobBody.add(pathCheckBox);
+		JButton pathToggle = makeToggle("Mark tiles players walk on (Verzik P3)",
+			"true".equals(configManager.getConfiguration(CONFIG_GROUP, "verzikPathMarkers")),
+			v -> configManager.setConfiguration(CONFIG_GROUP, "verzikPathMarkers", String.valueOf(v)));
+		pathToggle.setAlignmentX(JPanel.LEFT_ALIGNMENT);
+		tobBody.add(pathToggle);
 
 		JLabel tobHint = new JLabel("Theatre of Blood - Maiden & Verzik");
 		tobHint.setFont(FontManager.getRunescapeSmallFont());
@@ -535,11 +524,32 @@ public class PSQPanel extends PluginPanel
 		return label;
 	}
 
-	private static void styleCheckBox(JCheckBox checkBox)
+	private JButton makeToggle(String label, boolean selected, Consumer<Boolean> onChange)
 	{
-		checkBox.setFont(FontManager.getRunescapeSmallFont());
-		checkBox.setForeground(ACCENT_YELLOW);
-		checkBox.setOpaque(false);
+		JButton button = new JButton();
+		button.setFont(FontManager.getRunescapeSmallFont());
+		button.setOpaque(false);
+		button.setBorderPainted(false);
+		button.setContentAreaFilled(false);
+		button.setFocusPainted(false);
+		button.setHorizontalAlignment(SwingConstants.LEFT);
+		button.putClientProperty("psqToggle", selected);
+		refreshToggle(button, label);
+		button.addActionListener(e ->
+		{
+			boolean now = !(Boolean) button.getClientProperty("psqToggle");
+			button.putClientProperty("psqToggle", now);
+			refreshToggle(button, label);
+			onChange.accept(now);
+		});
+		return button;
+	}
+
+	private static void refreshToggle(JButton button, String label)
+	{
+		boolean on = (Boolean) button.getClientProperty("psqToggle");
+		button.setText((on ? "[x] " : "[ ] ") + label);
+		button.setForeground(on ? ACCENT_YELLOW : ColorScheme.LIGHT_GRAY_COLOR);
 	}
 
 	private void playJingle()
