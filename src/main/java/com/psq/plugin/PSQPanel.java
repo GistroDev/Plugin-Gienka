@@ -6,17 +6,23 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
+import java.awt.Font;
+import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -38,11 +44,17 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.gameval.SpriteID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.SpriteManager;
 import net.runelite.client.hiscore.HiscoreClient;
 import net.runelite.client.hiscore.HiscoreEndpoint;
 import net.runelite.client.hiscore.HiscoreSkill;
+import net.runelite.client.hiscore.HiscoreSkillType;
+import net.runelite.client.hiscore.Skill;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
@@ -62,6 +74,16 @@ public class PSQPanel extends PluginPanel
 	private static final String NICKS_KEY = "rankingNicks";
 	private static final Color ACCENT_YELLOW = new Color(255, 235, 80);
 	private static final int MAX_USERNAME_LENGTH = 12;
+	private static final List<HiscoreSkill> RAID_SKILLS = Arrays.asList(
+		HiscoreSkill.CHAMBERS_OF_XERIC,
+		HiscoreSkill.CHAMBERS_OF_XERIC_CHALLENGE_MODE,
+		HiscoreSkill.THEATRE_OF_BLOOD,
+		HiscoreSkill.THEATRE_OF_BLOOD_HARD_MODE,
+		HiscoreSkill.THE_FRACTURED_ARCHIVE,
+		HiscoreSkill.TOMBS_OF_AMASCUT,
+		HiscoreSkill.TOMBS_OF_AMASCUT_EXPERT,
+		HiscoreSkill.THE_GAUNTLET,
+		HiscoreSkill.THE_CORRUPTED_GAUNTLET);
 
 	private final PSQPlugin plugin;
 	private final ConfigManager configManager;
@@ -69,6 +91,8 @@ public class PSQPanel extends PluginPanel
 	private final ItemManager itemManager;
 	private final OkHttpClient httpClient;
 	private final Gson gson;
+	private final Client client;
+	private final SpriteManager spriteManager;
 
 	private final IconTextField searchBar = new IconTextField();
 	private final JLabel deathsValueLabel = new JLabel("0", SwingConstants.RIGHT);
@@ -85,12 +109,18 @@ public class PSQPanel extends PluginPanel
 	private IconTextField wikiSearchBar;
 	private final JPanel wikiResultsPanel = new JPanel();
 	private final JLabel clockLabel = new JLabel("", SwingConstants.CENTER);
+	private final JLabel pingLabel = new JLabel("", SwingConstants.CENTER);
+	private final Map<HiscoreSkill, JLabel> raidCountLabels = new LinkedHashMap<>();
+	private final Map<HiscoreSkill, Skill> raidSkills = new HashMap<>();
+	private String kcPlayer;
+	private long kcLastFetch;
 	private static final java.time.format.DateTimeFormatter CLOCK_FORMAT =
 		java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
 
 	@Inject
 	PSQPanel(PSQPlugin plugin, ConfigManager configManager, HiscoreClient hiscoreClient,
-		ItemManager itemManager, OkHttpClient httpClient, Gson gson)
+		ItemManager itemManager, OkHttpClient httpClient, Gson gson, Client client,
+		SpriteManager spriteManager)
 	{
 		this.plugin = plugin;
 		this.configManager = configManager;
@@ -98,6 +128,8 @@ public class PSQPanel extends PluginPanel
 		this.itemManager = itemManager;
 		this.httpClient = httpClient;
 		this.gson = gson;
+		this.client = client;
+		this.spriteManager = spriteManager;
 
 		setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 		setBackground(ColorScheme.DARK_GRAY_COLOR);
@@ -133,6 +165,11 @@ public class PSQPanel extends PluginPanel
 		add(clockLabel, c);
 		c.gridy++;
 
+		pingLabel.setFont(FontManager.getRunescapeSmallFont());
+		pingLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		add(pingLabel, c);
+		c.gridy++;
+
 		// Search / add player bar
 		searchBar.setIcon(IconTextField.Icon.SEARCH);
 		searchBar.setPreferredSize(new Dimension(PluginPanel.PANEL_WIDTH - 20, 30));
@@ -147,8 +184,7 @@ public class PSQPanel extends PluginPanel
 		}
 		searchBar.addActionListener(e -> addPlayer());
 		searchBar.addClearListener(() -> searchBar.setIcon(IconTextField.Icon.SEARCH));
-		add(searchBar, c);
-		c.gridy++;
+		searchBar.setBorder(new EmptyBorder(4, 0, 6, 0));
 
 		// Death counter card
 		JPanel deathsCard = cardPanel();
@@ -183,6 +219,24 @@ public class PSQPanel extends PluginPanel
 		add(deathsCard, c);
 		c.gridy++;
 
+		// Raid KC card
+		JPanel raidCard = cardPanel();
+		raidCard.setLayout(new BorderLayout());
+		raidCard.add(headerLabel("Raid KC"), BorderLayout.NORTH);
+
+		JPanel raidList = new JPanel();
+		raidList.setLayout(new BoxLayout(raidList, BoxLayout.Y_AXIS));
+		raidList.setOpaque(false);
+		raidList.setBorder(new EmptyBorder(4, 0, 0, 0));
+		for (HiscoreSkill skill : RAID_SKILLS)
+		{
+			raidList.add(createRaidRow(skill));
+		}
+		raidCard.add(raidList, BorderLayout.CENTER);
+
+		add(raidCard, c);
+		c.gridy++;
+
 		// Level ranking card
 		JPanel rankingCard = cardPanel();
 		rankingCard.setLayout(new BorderLayout());
@@ -197,7 +251,12 @@ public class PSQPanel extends PluginPanel
 
 		rankingPanel.setLayout(new BoxLayout(rankingPanel, BoxLayout.Y_AXIS));
 		rankingPanel.setOpaque(false);
-		rankingCard.add(rankingPanel, BorderLayout.CENTER);
+
+		JPanel rankingBody = new JPanel(new BorderLayout());
+		rankingBody.setOpaque(false);
+		rankingBody.add(searchBar, BorderLayout.NORTH);
+		rankingBody.add(rankingPanel, BorderLayout.CENTER);
+		rankingCard.add(rankingBody, BorderLayout.CENTER);
 
 		add(rankingCard, c);
 		c.gridy++;
@@ -362,10 +421,39 @@ public class PSQPanel extends PluginPanel
 		add(itemCard, c);
 		c.gridy++;
 
+		JLabel footer = new JLabel("By Gienek z Pobitna", SwingConstants.CENTER);
+		footer.setFont(FontManager.getRunescapeSmallFont());
+		footer.setForeground(ACCENT_YELLOW);
+		footer.setBorder(new EmptyBorder(6, 0, 2, 0));
+		add(footer, c);
+		c.gridy++;
+
+		JButton pobitnoButton = new JButton("What is Pobitno?");
+		pobitnoButton.setFont(FontManager.getRunescapeSmallFont());
+		pobitnoButton.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		pobitnoButton.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		pobitnoButton.setOpaque(true);
+		pobitnoButton.setContentAreaFilled(true);
+		pobitnoButton.setBorderPainted(false);
+		pobitnoButton.setMargin(new Insets(2, 8, 2, 8));
+		pobitnoButton.setFocusPainted(false);
+		pobitnoButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		pobitnoButton.addActionListener(e ->
+			LinkBrowser.browse("https://pl.wikipedia.org/wiki/Pobitno"));
+		pobitnoButton.setAlignmentX(JPanel.CENTER_ALIGNMENT);
+		c.fill = GridBagConstraints.NONE;
+		c.anchor = GridBagConstraints.CENTER;
+		add(pobitnoButton, c);
+		c.fill = GridBagConstraints.HORIZONTAL;
+		c.anchor = GridBagConstraints.NORTHWEST;
+		c.gridy++;
+
 		Timer timer = new Timer(1000, e ->
 		{
 			updateDeathsLabel();
 			updateClock();
+			updatePing();
+			updateRaidKC();
 		});
 		timer.start();
 		updateClock();
@@ -397,7 +485,7 @@ public class PSQPanel extends PluginPanel
 	private static void styleCheckBox(JCheckBox checkBox)
 	{
 		checkBox.setFont(FontManager.getRunescapeSmallFont());
-		checkBox.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		checkBox.setForeground(ACCENT_YELLOW);
 		checkBox.setOpaque(false);
 	}
 
@@ -433,6 +521,116 @@ public class PSQPanel extends PluginPanel
 	private void updateClock()
 	{
 		clockLabel.setText(java.time.LocalTime.now().format(CLOCK_FORMAT));
+	}
+
+	private void updatePing()
+	{
+		int value = plugin.getPing();
+		if (value < 0)
+		{
+			pingLabel.setText("Ping: --");
+			pingLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		}
+		else
+		{
+			pingLabel.setText("Ping: " + value + " ms");
+			pingLabel.setForeground(value < 80 ? new Color(80, 220, 100)
+				: value < 150 ? ACCENT_YELLOW : new Color(230, 80, 80));
+		}
+	}
+
+	private void updateRaidKC()
+	{
+		if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null)
+		{
+			kcPlayer = null;
+			return;
+		}
+
+		String name = client.getLocalPlayer().getName();
+		if (name == null)
+		{
+			return;
+		}
+		name = name.replace(' ', ' ').trim();
+
+		for (Map.Entry<HiscoreSkill, JLabel> entry : raidCountLabels.entrySet())
+		{
+			Skill skill = raidSkills.get(entry.getKey());
+			entry.getValue().setText(skill == null ? "--" : formatCount(skill.getLevel()));
+		}
+
+		if (!name.equalsIgnoreCase(kcPlayer)
+			|| System.currentTimeMillis() - kcLastFetch > 5 * 60 * 1000)
+		{
+			kcPlayer = name;
+			kcLastFetch = System.currentTimeMillis();
+			raidSkills.clear();
+			fetchRaidKC(name);
+		}
+	}
+
+	private void fetchRaidKC(String name)
+	{
+		hiscoreClient.lookupAsync(name, HiscoreEndpoint.NORMAL).whenCompleteAsync((result, ex) ->
+			SwingUtilities.invokeLater(() ->
+			{
+				if (result == null || ex != null || !name.equalsIgnoreCase(kcPlayer))
+				{
+					return;
+				}
+				for (HiscoreSkill skill : RAID_SKILLS)
+				{
+					Skill s = result.getSkill(skill);
+					if (s != null && s.getLevel() > 0)
+					{
+						raidSkills.put(skill, s);
+					}
+				}
+				updateRaidKC();
+			}));
+	}
+
+	private static String formatCount(int value)
+	{
+		return String.format("%,d", value);
+	}
+
+	private JPanel createRaidRow(HiscoreSkill skill)
+	{
+		JPanel row = new JPanel(new BorderLayout());
+		row.setOpaque(false);
+		row.setBorder(new EmptyBorder(1, 4, 1, 4));
+
+		JPanel left = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+		left.setOpaque(false);
+
+		JLabel icon = new JLabel();
+		icon.setPreferredSize(new Dimension(20, 20));
+		if (skill.getSpriteId() != -1)
+		{
+			spriteManager.getSpriteAsync(skill.getSpriteId(), 0, sprite ->
+			SwingUtilities.invokeLater(() ->
+			{
+				java.awt.image.BufferedImage scaled = net.runelite.client.util.ImageUtil.resizeImage(
+					net.runelite.client.util.ImageUtil.resizeCanvas(sprite, 25, 25), 20, 20);
+				icon.setIcon(new javax.swing.ImageIcon(scaled));
+			}));
+		}
+		left.add(icon);
+		row.add(left, BorderLayout.WEST);
+
+		JLabel nameLabel = new JLabel(skill.getName());
+		nameLabel.setFont(FontManager.getRunescapeSmallFont());
+		nameLabel.setForeground(Color.WHITE);
+		row.add(nameLabel, BorderLayout.CENTER);
+
+		JLabel count = new JLabel("--", SwingConstants.RIGHT);
+		count.setFont(FontManager.getRunescapeSmallFont());
+		count.setForeground(ACCENT_YELLOW);
+		raidCountLabels.put(skill, count);
+		row.add(count, BorderLayout.EAST);
+		return row;
 	}
 
 	private Set<String> loadSavedNicks()

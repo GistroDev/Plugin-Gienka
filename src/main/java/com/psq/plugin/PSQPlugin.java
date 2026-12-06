@@ -9,11 +9,16 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.client.game.WorldService;
+import net.runelite.client.plugins.worldhopper.ping.Ping;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
@@ -52,7 +57,18 @@ public class PSQPlugin extends Plugin
 	@Inject
 	private PSQPanel panel;
 
+	@Inject
+	private WorldService worldService;
+
 	private NavigationButton navigationButton;
+	private final ScheduledExecutorService pingExecutor =
+		Executors.newSingleThreadScheduledExecutor(r ->
+		{
+			Thread t = new Thread(r, "psq-ping");
+			t.setDaemon(true);
+			return t;
+		});
+	private volatile int ping = -1;
 
 	@Getter
 	private int deaths;
@@ -80,6 +96,7 @@ public class PSQPlugin extends Plugin
 	{
 		overlayManager.add(overlay);
 		loadDeathCount();
+		pingExecutor.scheduleAtFixedRate(this::updatePing, 0, 5, TimeUnit.SECONDS);
 		navigationButton = NavigationButton.builder()
 			.tooltip("Plugin Gienka")
 			.icon(createIcon())
@@ -113,9 +130,37 @@ public class PSQPlugin extends Plugin
 	@Override
 	protected void shutDown() throws Exception
 	{
+		pingExecutor.shutdownNow();
 		clientToolbar.removeNavigation(navigationButton);
 		overlayManager.remove(overlay);
 		log.debug("Plugin Gienka stopped!");
+	}
+
+	public int getPing()
+	{
+		return ping;
+	}
+
+	private void updatePing()
+	{
+		try
+		{
+			int worldId = client.getWorld();
+			net.runelite.http.api.worlds.World world = null;
+			for (net.runelite.http.api.worlds.World w : worldService.getWorlds().getWorlds())
+			{
+				if (w.getId() == worldId)
+				{
+					world = w;
+					break;
+				}
+			}
+			ping = world == null ? -1 : Ping.ping(world, true);
+		}
+		catch (Exception e)
+		{
+			ping = -1;
+		}
 	}
 
 	@Subscribe
