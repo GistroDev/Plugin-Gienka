@@ -139,6 +139,10 @@ public class PSQPanel extends PluginPanel
 		setBackground(ColorScheme.DARK_GRAY_COLOR);
 		setLayout(new GridBagLayout());
 
+		// Invisible but functional scrollbar
+		getScrollPane().getVerticalScrollBar().setUI(new InvisibleScrollBarUI());
+		getScrollPane().getVerticalScrollBar().setOpaque(false);
+
 		GridBagConstraints c = new GridBagConstraints();
 		c.fill = GridBagConstraints.HORIZONTAL;
 		c.gridx = 0;
@@ -522,6 +526,19 @@ public class PSQPanel extends PluginPanel
 		label.setFont(FontManager.getRunescapeSmallFont());
 		label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		return label;
+	}
+
+	private static class InvisibleScrollBarUI extends net.runelite.client.ui.laf.RuneLiteScrollBarUI
+	{
+		@Override
+		protected void paintTrack(java.awt.Graphics g, javax.swing.JComponent c, java.awt.Rectangle r)
+		{
+		}
+
+		@Override
+		protected void paintThumb(java.awt.Graphics g, javax.swing.JComponent c, java.awt.Rectangle r)
+		{
+		}
 	}
 
 	private JButton makeToggle(String label, boolean selected, Consumer<Boolean> onChange)
