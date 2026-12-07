@@ -11,10 +11,7 @@ import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
-import java.awt.Font;
-import java.awt.Graphics2D;
 import java.awt.Insets;
-import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.net.URLEncoder;
@@ -54,7 +51,6 @@ import net.runelite.client.game.SpriteManager;
 import net.runelite.client.hiscore.HiscoreClient;
 import net.runelite.client.hiscore.HiscoreEndpoint;
 import net.runelite.client.hiscore.HiscoreSkill;
-import net.runelite.client.hiscore.HiscoreSkillType;
 import net.runelite.client.hiscore.Skill;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
@@ -100,18 +96,21 @@ public class PSQPanel extends PluginPanel
 
 	private final IconTextField searchBar = new IconTextField();
 	private final JLabel deathsValueLabel = new JLabel("0", SwingConstants.RIGHT);
-	private JButton counterToggle;
 	private final JPanel rankingPanel = new JPanel();
 	private final Map<String, Integer> levels = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 	private String calcExpression = "";
 	private JTextField calcDisplay;
 	private final JPanel itemResultsPanel = new JPanel();
 	private IconTextField itemSearchBar;
-	private final List<JsonObject> priceItems = new ArrayList<>();
+	private volatile List<ItemEntry> priceItems = List.of();
 	private volatile boolean priceItemsLoading;
 	private volatile long priceItemsLoadedAt;
 	private IconTextField wikiSearchBar;
 	private final JPanel wikiResultsPanel = new JPanel();
+	private Timer swingTimer;
+	private Timer wikiDebounceTimer;
+	private Timer itemDebounceTimer;
+	private Timer priceItemsTimer;
 	private final JLabel clockLabel = new JLabel("", SwingConstants.CENTER);
 	private final JLabel pingLabel = new JLabel("", SwingConstants.CENTER);
 	private final Map<HiscoreSkill, JLabel> raidCountLabels = new LinkedHashMap<>();
@@ -215,7 +214,7 @@ public class PSQPanel extends PluginPanel
 
 		JPanel deathsBottom = new JPanel(new BorderLayout());
 		deathsBottom.setOpaque(false);
-		counterToggle = makeToggle("Show on screen",
+		JButton counterToggle = makeToggle("Show on screen",
 			!"false".equals(configManager.getConfiguration(CONFIG_GROUP, "showDeathCounter")),
 			v -> configManager.setConfiguration(CONFIG_GROUP, "showDeathCounter", String.valueOf(v)));
 		deathsBottom.add(counterToggle, BorderLayout.WEST);
@@ -322,7 +321,8 @@ public class PSQPanel extends PluginPanel
 		wikiSearchBar.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		wikiSearchBar.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
 		JTextField wikiInput = innerTextField(wikiSearchBar);
-		final Timer wikiDebounce = new Timer(300, e -> fetchWikiResults());
+		wikiDebounceTimer = new Timer(300, e -> fetchWikiResults());
+		final Timer wikiDebounce = wikiDebounceTimer;
 		if (wikiInput != null)
 		{
 			wikiInput.setForeground(ACCENT_YELLOW);
@@ -427,6 +427,8 @@ public class PSQPanel extends PluginPanel
 		itemSearchBar.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		itemSearchBar.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
 		JTextField itemInput = innerTextField(itemSearchBar);
+		itemDebounceTimer = new Timer(300, e -> updateItemResults());
+		final Timer itemDebounce = itemDebounceTimer;
 		if (itemInput != null)
 		{
 			itemInput.setForeground(ACCENT_YELLOW);
@@ -436,19 +438,19 @@ public class PSQPanel extends PluginPanel
 				@Override
 				public void insertUpdate(javax.swing.event.DocumentEvent e)
 				{
-					updateItemResults();
+					itemDebounce.restart();
 				}
 
 				@Override
 				public void removeUpdate(javax.swing.event.DocumentEvent e)
 				{
-					updateItemResults();
+					itemDebounce.restart();
 				}
 
 				@Override
 				public void changedUpdate(javax.swing.event.DocumentEvent e)
 				{
-					updateItemResults();
+					itemDebounce.restart();
 				}
 			});
 		}
@@ -492,22 +494,56 @@ public class PSQPanel extends PluginPanel
 		c.anchor = GridBagConstraints.NORTHWEST;
 		c.gridy++;
 
-		Timer timer = new Timer(1000, e ->
+		swingTimer = new Timer(1000, e ->
 		{
 			updateDeathsLabel();
 			updateClock();
 			updatePing();
 			updateRaidKC();
 		});
-		timer.start();
+		swingTimer.start();
 		updateClock();
 
-		Timer priceItemsTimer = new Timer(60 * 60 * 1000, e -> loadPriceItems());
+		priceItemsTimer = new Timer(60 * 60 * 1000, e -> loadPriceItems());
 		priceItemsTimer.start();
 
 		rebuildRanking();
 		loadPriceItems();
 		refreshRanking();
+	}
+
+	void onPluginShutdown()
+	{
+		if (swingTimer != null)
+		{
+			swingTimer.stop();
+		}
+		if (wikiDebounceTimer != null)
+		{
+			wikiDebounceTimer.stop();
+		}
+		if (itemDebounceTimer != null)
+		{
+			itemDebounceTimer.stop();
+		}
+		if (priceItemsTimer != null)
+		{
+			priceItemsTimer.stop();
+		}
+	}
+
+	private static final class ItemEntry
+	{
+		final int id;
+		final String name;
+		final String lowerName;
+
+		ItemEntry(int id, String name)
+		{
+			this.id = id;
+			this.name = name;
+			this.lowerName = name.toLowerCase(java.util.Locale.ROOT);
+		}
 	}
 
 	private JPanel cardPanel()
@@ -686,18 +722,20 @@ public class PSQPanel extends PluginPanel
 		hiscoreClient.lookupAsync(name, HiscoreEndpoint.NORMAL).whenCompleteAsync((result, ex) ->
 			SwingUtilities.invokeLater(() ->
 			{
-				if (result == null || ex != null || hoveredNick == null
-					|| !name.equalsIgnoreCase(hoveredNick))
+				if (hoveredNick == null || !name.equalsIgnoreCase(hoveredNick))
 				{
 					return;
 				}
 				Map<HiscoreSkill, Skill> skills = new HashMap<>();
-				for (HiscoreSkill skill : RAID_SKILLS)
+				if (result != null && ex == null)
 				{
-					Skill s = result.getSkill(skill);
-					if (s != null && s.getLevel() > 0)
+					for (HiscoreSkill skill : RAID_SKILLS)
 					{
-						skills.put(skill, s);
+						Skill s = result.getSkill(skill);
+						if (s != null && s.getLevel() > 0)
+						{
+							skills.put(skill, s);
+						}
 					}
 				}
 				raidKcCache.put(name.toLowerCase(), skills);
@@ -774,7 +812,7 @@ public class PSQPanel extends PluginPanel
 			return;
 		}
 
-		if (nick.length() > MAX_USERNAME_LENGTH)
+		if (nick.length() > MAX_USERNAME_LENGTH || !nick.matches("[A-Za-z0-9_ \\-']+"))
 		{
 			searchBar.setIcon(IconTextField.Icon.ERROR);
 			return;
@@ -857,6 +895,12 @@ public class PSQPanel extends PluginPanel
 			calcExpression = "";
 		}
 
+		if (calcExpression.length() >= 64)
+		{
+			updateCalcDisplay();
+			return;
+		}
+
 		if (isOperator(token))
 		{
 			char last = calcExpression.isEmpty() ? '\0' : calcExpression.charAt(calcExpression.length() - 1);
@@ -916,24 +960,26 @@ public class PSQPanel extends PluginPanel
 					{
 						data = gson.fromJson(reader, JsonArray.class);
 					}
+					catch (RuntimeException e)
+					{
+						log.debug("Failed to parse item mapping", e);
+						return;
+					}
 					if (data == null)
 					{
 						return;
 					}
-					List<JsonObject> loaded = new ArrayList<>(data.size());
+					List<ItemEntry> loaded = new ArrayList<>(data.size());
 					for (JsonElement element : data)
 					{
 						JsonObject item = element.getAsJsonObject();
 						if (item.has("name") && item.has("id"))
 						{
-							JsonObject entry = new JsonObject();
-							entry.addProperty("id", item.get("id").getAsInt());
-							entry.addProperty("name", item.get("name").getAsString());
-							loaded.add(entry);
+							loaded.add(new ItemEntry(item.get("id").getAsInt(),
+								item.get("name").getAsString()));
 						}
 					}
-					priceItems.clear();
-					priceItems.addAll(loaded);
+					priceItems = List.copyOf(loaded);
 					priceItemsLoadedAt = System.currentTimeMillis();
 					SwingUtilities.invokeLater(PSQPanel.this::updateItemResults);
 				}
@@ -968,9 +1014,9 @@ public class PSQPanel extends PluginPanel
 		}
 
 		int shown = 0;
-		for (JsonObject item : priceItems)
+		for (ItemEntry item : priceItems)
 		{
-			if (!item.get("name").getAsString().toLowerCase(java.util.Locale.ROOT).contains(query))
+			if (!item.lowerName.contains(query))
 			{
 				continue;
 			}
@@ -994,10 +1040,10 @@ public class PSQPanel extends PluginPanel
 		itemResultsPanel.repaint();
 	}
 
-	private JPanel createItemRow(JsonObject item)
+	private JPanel createItemRow(ItemEntry item)
 	{
-		int id = item.get("id").getAsInt();
-		String name = item.get("name").getAsString();
+		int id = item.id;
+		String name = item.name;
 
 		JPanel row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 2));
 		row.setOpaque(false);
@@ -1082,13 +1128,24 @@ public class PSQPanel extends PluginPanel
 					{
 						data = gson.fromJson(reader, JsonArray.class);
 					}
+					catch (RuntimeException e)
+					{
+						log.debug("Failed to parse wiki results", e);
+						return;
+					}
 					if (data == null || data.size() < 4)
 					{
 						return;
 					}
 					JsonArray titles = data.get(1).getAsJsonArray();
 					JsonArray urls = data.get(3).getAsJsonArray();
-					SwingUtilities.invokeLater(() -> showWikiResults(titles, urls));
+					SwingUtilities.invokeLater(() ->
+					{
+						if (query.equals(wikiSearchBar.getText().trim()))
+						{
+							showWikiResults(titles, urls);
+						}
+					});
 				}
 			}
 		});
@@ -1112,7 +1169,10 @@ public class PSQPanel extends PluginPanel
 			{
 				String title = titles.get(i).getAsString();
 				String url = urls.get(i).getAsString();
-				wikiResultsPanel.add(createWikiRow(title, url));
+				if (url.startsWith("https://"))
+				{
+					wikiResultsPanel.add(createWikiRow(title, url));
+				}
 			}
 		}
 		wikiResultsPanel.add(Box.createVerticalGlue());

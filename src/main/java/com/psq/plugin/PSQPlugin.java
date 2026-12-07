@@ -10,9 +10,12 @@ import net.runelite.api.GameState;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.game.WorldService;
 import net.runelite.client.plugins.worldhopper.ping.Ping;
@@ -37,7 +40,11 @@ import net.runelite.client.ui.overlay.OverlayManager;
 
 @Slf4j
 @PluginDescriptor(
-	name = "Plugin Gienka"
+	name = "Plugin Gienka",
+	description = "Personal OSRS companion: stats, lookups and utilities",
+	tags = {"stats", "tools", "utility"},
+	internalName = "plugin-gienka",
+	configName = "plugin-gienka"
 )
 public class PSQPlugin extends Plugin
 {
@@ -85,11 +92,13 @@ public class PSQPlugin extends Plugin
 	private volatile int ping = -1;
 	private volatile long lastDeathMessageNanos;
 	private static final long DEATH_MESSAGE_DURATION_NANOS = TimeUnit.SECONDS.toNanos(5);
-	private static final int MAX_WALKED_TILES = 4000;
+	private static final int MAX_WALKED_TILES = 800;
 	private final Set<Long> walkedTiles = new LinkedHashSet<>();
+	private volatile int verzikP3Count;
+	private volatile boolean maidenBloodActive;
 
 	@Getter
-	private int deaths;
+	private volatile int deaths;
 
 	public void resetDeaths()
 	{
@@ -99,6 +108,18 @@ public class PSQPlugin extends Plugin
 
 	private static BufferedImage createIcon()
 	{
+		try
+		{
+			java.awt.image.BufferedImage raw = javax.imageio.ImageIO.read(
+				PSQPlugin.class.getResourceAsStream("/gienka-logo.png"));
+			if (raw != null)
+			{
+				return net.runelite.client.util.ImageUtil.resizeImage(raw, 16, 16);
+			}
+		}
+		catch (java.io.IOException ignored)
+		{
+		}
 		BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D graphics = image.createGraphics();
 		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -155,6 +176,10 @@ public class PSQPlugin extends Plugin
 		overlayManager.remove(overlay);
 		overlayManager.remove(flashOverlay);
 		overlayManager.remove(pathOverlay);
+		walkedTiles.clear();
+		verzikP3Count = 0;
+		maidenBloodActive = false;
+		panel.onPluginShutdown();
 		log.debug("Plugin Gienka stopped!");
 	}
 
@@ -166,6 +191,11 @@ public class PSQPlugin extends Plugin
 	public boolean isDeathMessageVisible()
 	{
 		return System.nanoTime() - lastDeathMessageNanos < DEATH_MESSAGE_DURATION_NANOS;
+	}
+
+	public boolean isMaidenBloodActive()
+	{
+		return maidenBloodActive;
 	}
 
 	private void updatePing()
@@ -217,7 +247,7 @@ public class PSQPlugin extends Plugin
 	public void onGameTick(GameTick tick)
 	{
 		if (!config.verzikPathMarkers() || client.getGameState() != GameState.LOGGED_IN
-			|| !isVerzikP3Active())
+			|| verzikP3Count <= 0)
 		{
 			walkedTiles.clear();
 			return;
@@ -243,21 +273,82 @@ public class PSQPlugin extends Plugin
 		}
 	}
 
-	private boolean isVerzikP3Active()
+	@Subscribe
+	public void onNpcSpawned(NpcSpawned npcSpawned)
 	{
-		for (NPC npc : client.getTopLevelWorldView().npcs())
+		NPC npc = npcSpawned.getNpc();
+		if (isVerzikP3(npc.getId()))
 		{
-			switch (npc.getId())
-			{
-				case NpcID.VERZIK_PHASE3:
-				case NpcID.VERZIK_PHASE3_STORY:
-				case NpcID.VERZIK_PHASE3_HARD:
-					return true;
-				default:
-					break;
-			}
+			verzikP3Count++;
 		}
-		return false;
+		if (isMaiden(npc.getId()))
+		{
+			maidenBloodActive = npc.getAnimation() == net.runelite.api.gameval.AnimationID.MAIDEN_ATTACK_BLOOD;
+		}
+	}
+
+	@Subscribe
+	public void onNpcDespawned(NpcDespawned npcDespawned)
+	{
+		NPC npc = npcDespawned.getNpc();
+		if (isVerzikP3(npc.getId()))
+		{
+			verzikP3Count = Math.max(0, verzikP3Count - 1);
+		}
+		if (isMaiden(npc.getId()))
+		{
+			maidenBloodActive = false;
+		}
+	}
+
+	@Subscribe
+	public void onAnimationChanged(AnimationChanged animationChanged)
+	{
+		if (!(animationChanged.getActor() instanceof NPC))
+		{
+			return;
+		}
+		NPC npc = (NPC) animationChanged.getActor();
+		if (isMaiden(npc.getId()))
+		{
+			maidenBloodActive = npc.getAnimation()
+				== net.runelite.api.gameval.AnimationID.MAIDEN_ATTACK_BLOOD;
+		}
+	}
+
+	private static boolean isVerzikP3(int npcId)
+	{
+		switch (npcId)
+		{
+			case NpcID.VERZIK_PHASE3:
+			case NpcID.VERZIK_PHASE3_STORY:
+			case NpcID.VERZIK_PHASE3_HARD:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	static boolean isMaiden(int npcId)
+	{
+		switch (npcId)
+		{
+			case NpcID.TOB_MAIDEN_100:
+			case NpcID.TOB_MAIDEN_70:
+			case NpcID.TOB_MAIDEN_50:
+			case NpcID.TOB_MAIDEN_30:
+			case NpcID.TOB_MAIDEN_100_STORY:
+			case NpcID.TOB_MAIDEN_70_STORY:
+			case NpcID.TOB_MAIDEN_50_STORY:
+			case NpcID.TOB_MAIDEN_30_STORY:
+			case NpcID.TOB_MAIDEN_100_HARD:
+			case NpcID.TOB_MAIDEN_70_HARD:
+			case NpcID.TOB_MAIDEN_50_HARD:
+			case NpcID.TOB_MAIDEN_30_HARD:
+				return true;
+			default:
+				return false;
+		}
 	}
 
 	public Set<Long> getWalkedTiles()

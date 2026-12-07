@@ -7,9 +7,6 @@ import java.awt.Graphics2D;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
-import net.runelite.api.NPC;
-import net.runelite.api.gameval.AnimationID;
-import net.runelite.api.gameval.NpcID;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
@@ -47,7 +44,7 @@ public class PSQFlashOverlay extends Overlay
 
 		boolean drawing = false;
 
-		if (config.maidenBloodFlash() && isMaidenBloodAttacking())
+		if (config.maidenBloodFlash() && plugin.isMaidenBloodActive())
 		{
 			int width = client.getCanvasWidth();
 			int height = client.getCanvasHeight();
@@ -76,39 +73,5 @@ public class PSQFlashOverlay extends Overlay
 			return null;
 		}
 		return new Dimension(client.getCanvasWidth(), client.getCanvasHeight());
-	}
-
-	private boolean isMaidenBloodAttacking()
-	{
-		for (NPC npc : client.getTopLevelWorldView().npcs())
-		{
-			if (isMaiden(npc.getId()) && npc.getAnimation() == AnimationID.MAIDEN_ATTACK_BLOOD)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean isMaiden(int npcId)
-	{
-		switch (npcId)
-		{
-			case NpcID.TOB_MAIDEN_100:
-			case NpcID.TOB_MAIDEN_70:
-			case NpcID.TOB_MAIDEN_50:
-			case NpcID.TOB_MAIDEN_30:
-			case NpcID.TOB_MAIDEN_100_STORY:
-			case NpcID.TOB_MAIDEN_70_STORY:
-			case NpcID.TOB_MAIDEN_50_STORY:
-			case NpcID.TOB_MAIDEN_30_STORY:
-			case NpcID.TOB_MAIDEN_100_HARD:
-			case NpcID.TOB_MAIDEN_70_HARD:
-			case NpcID.TOB_MAIDEN_50_HARD:
-			case NpcID.TOB_MAIDEN_30_HARD:
-				return true;
-			default:
-				return false;
-		}
 	}
 }

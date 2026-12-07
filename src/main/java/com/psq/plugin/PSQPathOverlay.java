@@ -48,12 +48,28 @@ public class PSQPathOverlay extends Overlay
 			return null;
 		}
 
+		int plane = client.getTopLevelWorldView().getPlane();
+		int width = client.getCanvasWidth();
+		int height = client.getCanvasHeight();
+		int margin = 64;
+
 		graphics.setColor(TILE_COLOR);
 		for (long key : tiles)
 		{
+			if ((int) (key >>> 32) != plane)
+			{
+				continue;
+			}
 			int x = (int) ((key >> 16) & 0xFFFF);
 			int y = (int) (key & 0xFFFF);
 			LocalPoint point = LocalPoint.fromScene(x, y);
+			net.runelite.api.Point canvasPoint = Perspective.localToCanvas(client, point, 0);
+			if (canvasPoint == null
+				|| canvasPoint.getX() < -margin || canvasPoint.getX() > width + margin
+				|| canvasPoint.getY() < -margin || canvasPoint.getY() > height + margin)
+			{
+				continue;
+			}
 			Polygon poly = Perspective.getCanvasTilePoly(client, point);
 			if (poly != null)
 			{

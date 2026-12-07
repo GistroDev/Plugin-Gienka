@@ -14,7 +14,7 @@ public final class Calculator
 
 	public static Double evaluate(String expression)
 	{
-		if (expression == null)
+		if (expression == null || expression.trim().length() > 128)
 		{
 			return null;
 		}
