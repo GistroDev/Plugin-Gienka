@@ -115,7 +115,22 @@ public class PSQPanel extends PluginPanel
 	private final JLabel pingLabel = new JLabel("", SwingConstants.CENTER);
 	private final Map<HiscoreSkill, JLabel> raidCountLabels = new LinkedHashMap<>();
 	private final Map<HiscoreSkill, Skill> raidSkills = new HashMap<>();
-	private final Map<String, Map<HiscoreSkill, Skill>> raidKcCache = new HashMap<>();
+	private static final long KC_CACHE_TTL_MS = 10 * 60 * 1000;
+
+	private static final class KcCacheEntry
+	{
+		final Map<HiscoreSkill, Skill> skills;
+		final long fetchedAt;
+
+		KcCacheEntry(Map<HiscoreSkill, Skill> skills, long fetchedAt)
+		{
+			this.skills = skills;
+			this.fetchedAt = fetchedAt;
+		}
+	}
+
+	private final Map<String, KcCacheEntry> raidKcCache = new HashMap<>();
+	private final Set<String> savedNicks = new LinkedHashSet<>();
 	private String hoveredNick;
 	private String kcPlayer;
 	private long kcLastFetch;
@@ -704,7 +719,7 @@ public class PSQPanel extends PluginPanel
 		Map<HiscoreSkill, Skill> skills = raidSkills;
 		if (hoveredNick != null)
 		{
-			Map<HiscoreSkill, Skill> cached = raidKcCache.get(hoveredNick.toLowerCase());
+			Map<HiscoreSkill, Skill> cached = cachedKc(hoveredNick);
 			if (cached != null)
 			{
 				skills = cached;
@@ -715,6 +730,13 @@ public class PSQPanel extends PluginPanel
 			Skill skill = skills.get(entry.getKey());
 			entry.getValue().setText(skill == null ? "--" : formatCount(skill.getLevel()));
 		}
+	}
+
+	private Map<HiscoreSkill, Skill> cachedKc(String nick)
+	{
+		KcCacheEntry entry = raidKcCache.get(nick.toLowerCase());
+		return entry != null && System.currentTimeMillis() - entry.fetchedAt < KC_CACHE_TTL_MS
+			? entry.skills : null;
 	}
 
 	private void fetchRaidKCFor(String name)
@@ -738,7 +760,8 @@ public class PSQPanel extends PluginPanel
 						}
 					}
 				}
-				raidKcCache.put(name.toLowerCase(), skills);
+				raidKcCache.put(name.toLowerCase(),
+					new KcCacheEntry(skills, System.currentTimeMillis()));
 				renderRaidKC();
 			}));
 	}
@@ -834,6 +857,8 @@ public class PSQPanel extends PluginPanel
 		Set<String> nicks = loadSavedNicks();
 		nicks.removeIf(n -> n.equalsIgnoreCase(nick));
 		saveNicks(nicks);
+		savedNicks.removeIf(n -> n.equalsIgnoreCase(nick));
+		raidKcCache.remove(nick.toLowerCase());
 		levels.keySet().removeIf(n -> n.equalsIgnoreCase(nick));
 		rebuildRanking();
 	}
@@ -1229,21 +1254,22 @@ public class PSQPanel extends PluginPanel
 
 	private void refreshRanking()
 	{
-		Set<String> names = loadSavedNicks();
+		savedNicks.clear();
+		savedNicks.addAll(loadSavedNicks());
 
 		levels.clear();
-		for (String name : names)
+		for (String name : savedNicks)
 		{
 			levels.put(name, -1);
 		}
 		rebuildRanking();
 
-		for (String name : names)
+		for (String name : savedNicks)
 		{
 			hiscoreClient.lookupAsync(name, HiscoreEndpoint.NORMAL).whenComplete((result, error) ->
 				SwingUtilities.invokeLater(() ->
 				{
-					boolean stillSaved = loadSavedNicks().stream()
+					boolean stillSaved = savedNicks.stream()
 						.anyMatch(n -> n.equalsIgnoreCase(name));
 					if (stillSaved)
 					{
@@ -1328,7 +1354,7 @@ public class PSQPanel extends PluginPanel
 			{
 				row.setBackground(ColorScheme.DARK_GRAY_HOVER_COLOR);
 				hoveredNick = nick;
-				if (raidKcCache.containsKey(nick.toLowerCase()))
+				if (cachedKc(nick) != null)
 				{
 					renderRaidKC();
 				}

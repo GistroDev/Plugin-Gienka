@@ -16,6 +16,7 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
+import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.game.WorldService;
 import net.runelite.client.plugins.worldhopper.ping.Ping;
@@ -227,6 +228,7 @@ public class PSQPlugin extends Plugin
 		{
 			loadDeathCount();
 			client.addChatMessage(ChatMessageType.MESBOX, "", config.greeting(), null);
+			resyncBossState();
 		}
 	}
 
@@ -283,7 +285,25 @@ public class PSQPlugin extends Plugin
 		}
 		if (isMaiden(npc.getId()))
 		{
-			maidenBloodActive = npc.getAnimation() == net.runelite.api.gameval.AnimationID.MAIDEN_ATTACK_BLOOD;
+			maidenBloodActive = npc.getAnimation() == AnimationID.MAIDEN_ATTACK_BLOOD;
+		}
+	}
+
+	private void resyncBossState()
+	{
+		verzikP3Count = 0;
+		maidenBloodActive = false;
+		for (NPC npc : client.getTopLevelWorldView().npcs())
+		{
+			if (isVerzikP3(npc.getId()))
+			{
+				verzikP3Count++;
+			}
+			if (isMaiden(npc.getId())
+				&& npc.getAnimation() == AnimationID.MAIDEN_ATTACK_BLOOD)
+			{
+				maidenBloodActive = true;
+			}
 		}
 	}
 
@@ -311,8 +331,7 @@ public class PSQPlugin extends Plugin
 		NPC npc = (NPC) animationChanged.getActor();
 		if (isMaiden(npc.getId()))
 		{
-			maidenBloodActive = npc.getAnimation()
-				== net.runelite.api.gameval.AnimationID.MAIDEN_ATTACK_BLOOD;
+			maidenBloodActive = npc.getAnimation() == AnimationID.MAIDEN_ATTACK_BLOOD;
 		}
 	}
 
